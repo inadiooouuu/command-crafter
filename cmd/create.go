@@ -3,9 +3,12 @@ package cmd
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/Danni4421/command-crafter/internal/domain"
+	"github.com/Danni4421/command-crafter/internal/prompt"
+	"github.com/Danni4421/command-crafter/internal/symlink"
 	"github.com/spf13/cobra"
 )
 
@@ -32,6 +35,8 @@ func init() {
 	createCmd.Flags().StringP("type", "t", "shell", "Command type: shell, script, or sequence")
 	createCmd.Flags().StringP("steps", "s", "", "Command steps, comma-separated for sequence")
 	createCmd.Flags().StringP("file", "f", "", "Source script file for complex logic")
+	createCmd.Flags().Bool("symlink", false, "Create a symlink in ~/.crafter/bin to run as a standalone command")
+	createCmd.Flags().Bool("force", false, "Allow symlinking even if command name already exists in PATH")
 
 	createCmd.MarkFlagRequired("name")
 
@@ -65,7 +70,6 @@ func runCreate(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("failed to create command from script: %w", err)
 		}
 	} else {
-		// Parse steps: split by comma for sequence, single item for shell/script
 		var steps []string
 		if cmdType == "sequence" {
 			for _, s := range strings.Split(stepsRaw, ",") {
@@ -85,5 +89,46 @@ func runCreate(cmd *cobra.Command, args []string) error {
 	}
 
 	fmt.Printf("✓ Command '%s' created successfully\n", name)
+
+	wantSymlink, _ := cmd.Flags().GetBool("symlink")
+	force, _ := cmd.Flags().GetBool("force")
+	binDir := symlink.BinDir(svc.ConfigDir())
+	conflictPath, hasConflict := symlink.CheckConflict(name, binDir)
+
+	if cmd.Flags().Changed("symlink") {
+		if wantSymlink && hasConflict && !force {
+			return fmt.Errorf("command '%s' already exists in PATH at %s (use --force to symlink anyway)", name, conflictPath)
+		}
+	} else if prompt.IsInteractive() {
+		var warning string
+		if hasConflict {
+			warning = fmt.Sprintf("'%s' already exists in PATH at %s", name, conflictPath)
+		}
+		confirmed, err := prompt.Confirm(fmt.Sprintf("Create symlink for '%s' in %s?", name, binDir), warning, false)
+		if err != nil {
+			return fmt.Errorf("prompt failed: %w", err)
+		}
+		wantSymlink = confirmed
+	}
+
+	if wantSymlink {
+		exePath, err := os.Executable()
+		if err != nil {
+			return fmt.Errorf("failed to locate crafter executable: %w", err)
+		}
+		if resolved, err := filepath.EvalSymlinks(exePath); err == nil {
+			exePath = resolved
+		}
+
+		linkPath, err := symlink.Create(name, exePath, binDir)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("✓ Symlink created: %s\n", linkPath)
+		if !symlink.InPath(binDir) {
+			fmt.Printf("Note: add %s to the end of your PATH to run '%s' directly.\n", binDir, name)
+		}
+	}
+
 	return nil
 }

@@ -27,7 +27,6 @@ func NewShellExecutor() *ShellExecutor {
 
 // Execute dispatches the command to the appropriate execution strategy.
 func (e *ShellExecutor) Execute(cmd domain.Command, args []string) error {
-	// Root directory for placeholders
 	home, _ := os.UserHomeDir()
 	configDir := filepath.Join(home, ".crafter")
 	if runtime.GOOS == "windows" {
@@ -57,13 +56,11 @@ func (e *ShellExecutor) replacePlaceholders(steps []string, args []string, confi
 	for i, step := range steps {
 		replaced := step
 
-		// Replace positional arguments
 		for j, arg := range args {
 			placeholder := fmt.Sprintf("$%d", j+1)
 			replaced = strings.ReplaceAll(replaced, placeholder, arg)
 		}
 
-		// Replace directory placeholders
 		replaced = strings.ReplaceAll(replaced, "{{templates}}", templatesDir)
 		replaced = strings.ReplaceAll(replaced, "{{config}}", configDir)
 
@@ -90,7 +87,6 @@ func (e *ShellExecutor) executeScript(steps []string) error {
 
 	scriptPath := steps[0]
 
-	// Verify script file exists
 	if _, err := os.Stat(scriptPath); os.IsNotExist(err) {
 		return fmt.Errorf("script file not found: %s", scriptPath)
 	}

@@ -32,7 +32,6 @@ func runList(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 
-	// Print table header
 	fmt.Println()
 	fmt.Printf("  %-20s %-12s %-30s %s\n", "NAME", "TYPE", "DESCRIPTION", "STEPS")
 	fmt.Printf("  %-20s %-12s %-30s %s\n",

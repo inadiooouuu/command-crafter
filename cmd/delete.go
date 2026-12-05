@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 
+	"github.com/Danni4421/command-crafter/internal/symlink"
 	"github.com/spf13/cobra"
 )
 
@@ -27,6 +28,8 @@ func runDelete(cmd *cobra.Command, args []string) error {
 	if err := svc.Delete(name); err != nil {
 		return fmt.Errorf("failed to delete command '%s': %w", name, err)
 	}
+
+	_ = symlink.Remove(name, symlink.BinDir(svc.ConfigDir()))
 
 	fmt.Printf("✓ Command '%s' deleted successfully\n", name)
 	return nil

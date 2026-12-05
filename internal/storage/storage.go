@@ -1,7 +1,9 @@
 package storage
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,81 +11,196 @@ import (
 	"strings"
 
 	"github.com/Danni4421/command-crafter/internal/domain"
+	_ "modernc.org/sqlite"
 )
 
 // Storage defines the interface for command persistence.
 type Storage interface {
-	// Save persists a command to storage.
 	Save(cmd domain.Command) error
-	// Load loads a command by name.
 	Load(name string) (domain.Command, error)
-	// Delete removes a command from storage.
 	Delete(name string) error
-	// List returns all stored commands.
 	List() ([]domain.Command, error)
-	// SaveScript persists a script file and returns its path.
 	SaveScript(name string, content []byte) (string, error)
-	// SaveTemplate persists a template file.
 	SaveTemplate(name string, content []byte) (string, error)
-	// DeleteTemplate removes a template file.
 	DeleteTemplate(name string) error
-	// ListTemplates returns all stored template names.
 	ListTemplates() ([]string, error)
+	ConfigDir() string
+	Close() error
 }
 
-// FileStorage implements Storage using JSON files on the filesystem.
-type FileStorage struct {
+// SQLiteStorage implements Storage using a local SQLite database and asset directories.
+type SQLiteStorage struct {
+	db        *sql.DB
 	configDir string
 }
 
-// NewFileStorage creates a new FileStorage and ensures the config directory exists.
-func NewFileStorage() (*FileStorage, error) {
+// NewSQLiteStorage creates a SQLiteStorage in the default OS config directory.
+func NewSQLiteStorage() (*SQLiteStorage, error) {
 	configDir, err := resolveConfigDir()
 	if err != nil {
 		return nil, fmt.Errorf("failed to resolve config directory: %w", err)
 	}
+	return NewSQLiteStorageAt(configDir)
+}
 
-	// Ensure commands, scripts, and templates directories exist
-	for _, dir := range []string{"commands", "scripts", "templates"} {
+// NewSQLiteStorageAt creates a SQLiteStorage at the given directory path.
+func NewSQLiteStorageAt(configDir string) (*SQLiteStorage, error) {
+	for _, dir := range []string{"scripts", "templates"} {
 		path := filepath.Join(configDir, dir)
 		if err := os.MkdirAll(path, 0755); err != nil {
 			return nil, fmt.Errorf("failed to create %s directory: %w", dir, err)
 		}
 	}
 
-	return &FileStorage{configDir: configDir}, nil
+	dbPath := filepath.Join(configDir, "crafter.db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open sqlite database: %w", err)
+	}
+
+	if err := initSchema(db); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("failed to initialize database schema: %w", err)
+	}
+
+	return &SQLiteStorage{
+		db:        db,
+		configDir: configDir,
+	}, nil
+}
+
+func initSchema(db *sql.DB) error {
+	_, err := db.Exec(`
+		CREATE TABLE IF NOT EXISTS commands (
+			name TEXT PRIMARY KEY,
+			description TEXT NOT NULL DEFAULT '',
+			type TEXT NOT NULL,
+			steps TEXT NOT NULL,
+			created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+		);
+	`)
+	return err
 }
 
 // ConfigDir returns the base config directory path.
-func (fs *FileStorage) ConfigDir() string {
-	return fs.configDir
+func (s *SQLiteStorage) ConfigDir() string {
+	return s.configDir
 }
 
-// Save writes a command as a JSON file.
-func (fs *FileStorage) Save(cmd domain.Command) error {
-	filePath := fs.commandFilePath(cmd.Name)
+// Close closes the underlying SQLite database connection.
+func (s *SQLiteStorage) Close() error {
+	if s.db != nil {
+		return s.db.Close()
+	}
+	return nil
+}
 
-	data, err := json.MarshalIndent(cmd, "", "  ")
+// Save persists a command to the SQLite database.
+func (s *SQLiteStorage) Save(cmd domain.Command) error {
+	stepsJSON, err := json.Marshal(cmd.Steps)
 	if err != nil {
-		return fmt.Errorf("failed to marshal command: %w", err)
+		return fmt.Errorf("failed to marshal steps: %w", err)
 	}
 
-	if err := os.WriteFile(filePath, data, 0644); err != nil {
-		return fmt.Errorf("failed to write command file: %w", err)
+	_, err = s.db.Exec(`
+		INSERT INTO commands (name, description, type, steps)
+		VALUES (?, ?, ?, ?)
+		ON CONFLICT(name) DO UPDATE SET
+			description = excluded.description,
+			type = excluded.type,
+			steps = excluded.steps
+	`, cmd.Name, cmd.Description, string(cmd.Type), string(stepsJSON))
+	if err != nil {
+		return fmt.Errorf("failed to save command: %w", err)
 	}
 
 	return nil
 }
 
-// SaveScript saves a shell script internally.
-func (fs *FileStorage) SaveScript(name string, content []byte) (string, error) {
-	filePath := fs.scriptFilePath(name)
+// Load retrieves a command by name from the SQLite database.
+func (s *SQLiteStorage) Load(name string) (domain.Command, error) {
+	var cmd domain.Command
+	var cmdType string
+	var stepsJSON string
 
-	// Determine extension: .bat for Windows, .sh for others
-	ext := ".sh"
-	if runtime.GOOS == "windows" {
-		ext = ".bat"
+	err := s.db.QueryRow(
+		`SELECT name, description, type, steps FROM commands WHERE name = ?`,
+		name,
+	).Scan(&cmd.Name, &cmd.Description, &cmdType, &stepsJSON)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return domain.Command{}, domain.ErrCommandNotFound
+		}
+		return domain.Command{}, fmt.Errorf("failed to load command: %w", err)
 	}
+
+	cmd.Type = domain.CommandType(cmdType)
+	if err := json.Unmarshal([]byte(stepsJSON), &cmd.Steps); err != nil {
+		return domain.Command{}, fmt.Errorf("failed to unmarshal steps: %w", err)
+	}
+
+	return cmd, nil
+}
+
+// Delete removes a command from the SQLite database and any associated script file.
+func (s *SQLiteStorage) Delete(name string) error {
+	scriptFile := s.scriptFilePath(name) + scriptExt()
+	if _, err := os.Stat(scriptFile); err == nil {
+		_ = os.Remove(scriptFile)
+	}
+
+	res, err := s.db.Exec(`DELETE FROM commands WHERE name = ?`, name)
+	if err != nil {
+		return fmt.Errorf("failed to delete command: %w", err)
+	}
+
+	rows, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("failed to check deleted rows: %w", err)
+	}
+	if rows == 0 {
+		return domain.ErrCommandNotFound
+	}
+
+	return nil
+}
+
+// List returns all commands stored in the SQLite database.
+func (s *SQLiteStorage) List() ([]domain.Command, error) {
+	rows, err := s.db.Query(`SELECT name, description, type, steps FROM commands ORDER BY name`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list commands: %w", err)
+	}
+	defer rows.Close()
+
+	var commands []domain.Command
+	for rows.Next() {
+		var cmd domain.Command
+		var cmdType string
+		var stepsJSON string
+
+		if err := rows.Scan(&cmd.Name, &cmd.Description, &cmdType, &stepsJSON); err != nil {
+			return nil, fmt.Errorf("failed to scan command: %w", err)
+		}
+
+		cmd.Type = domain.CommandType(cmdType)
+		if err := json.Unmarshal([]byte(stepsJSON), &cmd.Steps); err != nil {
+			continue
+		}
+		commands = append(commands, cmd)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to iterate commands: %w", err)
+	}
+
+	return commands, nil
+}
+
+// SaveScript saves a shell script internally and returns its path.
+func (s *SQLiteStorage) SaveScript(name string, content []byte) (string, error) {
+	filePath := s.scriptFilePath(name)
+	ext := scriptExt()
 	if !strings.HasSuffix(filePath, ext) {
 		filePath += ext
 	}
@@ -95,81 +212,9 @@ func (fs *FileStorage) SaveScript(name string, content []byte) (string, error) {
 	return filePath, nil
 }
 
-// Load reads a command from its JSON file.
-func (fs *FileStorage) Load(name string) (domain.Command, error) {
-	filePath := fs.commandFilePath(name)
-
-	data, err := os.ReadFile(filePath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return domain.Command{}, domain.ErrCommandNotFound
-		}
-		return domain.Command{}, fmt.Errorf("failed to read command file: %w", err)
-	}
-
-	var cmd domain.Command
-	if err := json.Unmarshal(data, &cmd); err != nil {
-		return domain.Command{}, fmt.Errorf("failed to unmarshal command: %w", err)
-	}
-
-	return cmd, nil
-}
-
-// Delete removes a command's JSON file and any associated script.
-func (fs *FileStorage) Delete(name string) error {
-	// Try to delete script if it exists
-	scriptFile := fs.scriptFilePath(name)
-	ext := ".sh"
-	if runtime.GOOS == "windows" {
-		ext = ".bat"
-	}
-	scriptFile += ext
-
-	if _, err := os.Stat(scriptFile); err == nil {
-		_ = os.Remove(scriptFile)
-	}
-
-	filePath := fs.commandFilePath(name)
-	if _, err := os.Stat(filePath); os.IsNotExist(err) {
-		return domain.ErrCommandNotFound
-	}
-
-	if err := os.Remove(filePath); err != nil {
-		return fmt.Errorf("failed to delete command file: %w", err)
-	}
-
-	return nil
-}
-
-// List reads all command JSON files from the commands directory.
-func (fs *FileStorage) List() ([]domain.Command, error) {
-	commandsDir := filepath.Join(fs.configDir, "commands")
-
-	entries, err := os.ReadDir(commandsDir)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read commands directory: %w", err)
-	}
-
-	var commands []domain.Command
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
-			continue
-		}
-
-		name := strings.TrimSuffix(entry.Name(), ".json")
-		cmd, err := fs.Load(name)
-		if err != nil {
-			continue // Skip corrupted files
-		}
-		commands = append(commands, cmd)
-	}
-
-	return commands, nil
-}
-
 // SaveTemplate saves a template file internally.
-func (fs *FileStorage) SaveTemplate(name string, content []byte) (string, error) {
-	filePath := fs.templateFilePath(name)
+func (s *SQLiteStorage) SaveTemplate(name string, content []byte) (string, error) {
+	filePath := s.templateFilePath(name)
 	if err := os.WriteFile(filePath, content, 0644); err != nil {
 		return "", fmt.Errorf("failed to save template file: %w", err)
 	}
@@ -177,8 +222,8 @@ func (fs *FileStorage) SaveTemplate(name string, content []byte) (string, error)
 }
 
 // DeleteTemplate removes a template file.
-func (fs *FileStorage) DeleteTemplate(name string) error {
-	filePath := fs.templateFilePath(name)
+func (s *SQLiteStorage) DeleteTemplate(name string) error {
+	filePath := s.templateFilePath(name)
 	if _, err := os.Stat(filePath); os.IsNotExist(err) {
 		return nil
 	}
@@ -186,8 +231,8 @@ func (fs *FileStorage) DeleteTemplate(name string) error {
 }
 
 // ListTemplates returns all stored template names.
-func (fs *FileStorage) ListTemplates() ([]string, error) {
-	templatesDir := filepath.Join(fs.configDir, "templates")
+func (s *SQLiteStorage) ListTemplates() ([]string, error) {
+	templatesDir := filepath.Join(s.configDir, "templates")
 	entries, err := os.ReadDir(templatesDir)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read templates directory: %w", err)
@@ -202,24 +247,21 @@ func (fs *FileStorage) ListTemplates() ([]string, error) {
 	return templates, nil
 }
 
-// commandFilePath returns the full path for a command's JSON file.
-func (fs *FileStorage) commandFilePath(name string) string {
-	return filepath.Join(fs.configDir, "commands", name+".json")
+func (s *SQLiteStorage) scriptFilePath(name string) string {
+	return filepath.Join(s.configDir, "scripts", name)
 }
 
-// scriptFilePath returns the full path for internal scripts.
-func (fs *FileStorage) scriptFilePath(name string) string {
-	return filepath.Join(fs.configDir, "scripts", name)
+func (s *SQLiteStorage) templateFilePath(name string) string {
+	return filepath.Join(s.configDir, "templates", name)
 }
 
-// templateFilePath returns the full path for internal templates.
-func (fs *FileStorage) templateFilePath(name string) string {
-	return filepath.Join(fs.configDir, "templates", name)
+func scriptExt() string {
+	if runtime.GOOS == "windows" {
+		return ".bat"
+	}
+	return ".sh"
 }
 
-// resolveConfigDir determines the config directory based on the OS.
-//   - Linux/macOS: ~/.crafter
-//   - Windows:     %APPDATA%/crafter
 func resolveConfigDir() (string, error) {
 	var baseDir string
 
@@ -229,16 +271,12 @@ func resolveConfigDir() (string, error) {
 		if baseDir == "" {
 			return "", fmt.Errorf("APPDATA environment variable is not set")
 		}
+		return filepath.Join(baseDir, "crafter"), nil
 	default:
 		homeDir, err := os.UserHomeDir()
 		if err != nil {
 			return "", fmt.Errorf("failed to get user home directory: %w", err)
 		}
-		baseDir = homeDir
+		return filepath.Join(homeDir, ".crafter"), nil
 	}
-
-	if runtime.GOOS == "windows" {
-		return filepath.Join(baseDir, "crafter"), nil
-	}
-	return filepath.Join(baseDir, ".crafter"), nil
 }

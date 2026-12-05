@@ -36,11 +36,11 @@ func (l Level) String() string {
 func (l Level) colorCode() string {
 	switch l {
 	case INFO:
-		return "\033[36m" // Cyan
+		return "\033[36m"
 	case WARN:
-		return "\033[33m" // Yellow
+		return "\033[33m"
 	case ERROR:
-		return "\033[31m" // Red
+		return "\033[31m"
 	default:
 		return "\033[0m"
 	}
@@ -83,10 +83,8 @@ func (l *Logger) log(level Level, format string, args ...interface{}) {
 	timestamp := time.Now().Format("2006-01-02 15:04:05")
 	msg := fmt.Sprintf(format, args...)
 
-	// Console output with color
 	fmt.Fprintf(os.Stderr, "%s[%s]%s %s\n", level.colorCode(), level.String(), colorReset, msg)
 
-	// File output without color
 	if l.fileLogger != nil {
 		l.fileLogger.Printf("[%s] %s %s", level.String(), timestamp, msg)
 	}

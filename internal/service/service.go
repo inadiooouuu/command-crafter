@@ -27,17 +27,14 @@ func NewCommandService(s storage.Storage, e executor.Executor, l *logger.Logger)
 
 // Create validates and persists a new command.
 func (s *CommandService) Create(cmd domain.Command) error {
-	// Validate command type
 	if !domain.IsValidCommandType(string(cmd.Type)) {
 		return domain.ErrInvalidCommandType
 	}
 
-	// Validate steps
 	if len(cmd.Steps) == 0 {
 		return fmt.Errorf("command must have at least one step")
 	}
 
-	// Check for duplicates
 	if _, err := s.storage.Load(cmd.Name); err == nil {
 		return domain.ErrCommandAlreadyExists
 	}
@@ -53,16 +50,13 @@ func (s *CommandService) Create(cmd domain.Command) error {
 
 // CreateWithScript saves a script content and creates a script-type command.
 func (s *CommandService) CreateWithScript(cmd domain.Command, scriptContent []byte) error {
-	// Force type to script
 	cmd.Type = domain.ScriptCommand
 
-	// Save script file
 	scriptPath, err := s.storage.SaveScript(cmd.Name, scriptContent)
 	if err != nil {
 		return fmt.Errorf("failed to save internal script: %w", err)
 	}
 
-	// First step is the script path
 	cmd.Steps = []string{scriptPath}
 
 	return s.Create(cmd)
@@ -145,5 +139,5 @@ func (s *CommandService) ListTemplates() ([]string, error) {
 
 // ConfigDir returns the path to the configuration directory.
 func (s *CommandService) ConfigDir() string {
-	return s.storage.(*storage.FileStorage).ConfigDir()
+	return s.storage.ConfigDir()
 }

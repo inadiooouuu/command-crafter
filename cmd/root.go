@@ -6,6 +6,8 @@ package cmd
 import (
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/Danni4421/command-crafter/internal/domain"
 	"github.com/Danni4421/command-crafter/internal/executor"
@@ -30,7 +32,22 @@ that are stored as config files and loaded dynamically at startup.`,
 
 // Execute initializes all dependencies and runs the root command.
 func Execute() {
-	initApp()
+	store := initApp()
+	defer func() {
+		_ = store.Close()
+		if log != nil {
+			log.Close()
+		}
+	}()
+
+	invoked := strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe")
+	if invoked != "" && invoked != "crafter" {
+		if err := svc.Run(invoked, os.Args[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	if err := rootCmd.Execute(); err != nil {
 		fmt.Println(err)
@@ -41,29 +58,25 @@ func Execute() {
 // initApp initializes all application dependencies and loads dynamic commands.
 // This must run before rootCmd.Execute() so dynamic commands are registered
 // and available for Cobra's command resolution.
-func initApp() {
-	// Initialize storage
-	store, err := storage.NewFileStorage()
+func initApp() storage.Storage {
+	store, err := storage.NewSQLiteStorage()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: failed to initialize storage: %v\n", err)
 		os.Exit(1)
 	}
 
-	// Initialize logger
 	log, err = logger.New(store.ConfigDir())
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: failed to initialize logger: %v\n", err)
 		os.Exit(1)
 	}
 
-	// Initialize executor
 	exec := executor.NewShellExecutor()
 
-	// Initialize service
 	svc = service.NewCommandService(store, exec, log)
 
-	// Load and register dynamic commands
 	loadDynamicCommands()
+	return store
 }
 
 // loadDynamicCommands reads all saved commands and registers them as Cobra sub-commands.
@@ -92,7 +105,7 @@ func registerDynamicCommand(cmd domain.Command) {
 		Use:                cmdName,
 		Short:              cmdDesc,
 		Long:               fmt.Sprintf("Dynamically loaded command: %s (type: %s)", cmdName, cmd.Type),
-		DisableFlagParsing: true, // Pass all arguments as-is
+		DisableFlagParsing: true,
 		RunE: func(c *cobra.Command, args []string) error {
 			return svc.Run(cmdName, args)
 		},

@@ -4,11 +4,8 @@ package domain
 type CommandType string
 
 const (
-	// ShellCommand executes a single shell command.
-	ShellCommand CommandType = "shell"
-	// ScriptCommand executes a script file (.sh or .bat).
-	ScriptCommand CommandType = "script"
-	// SequenceCommand executes multiple commands sequentially.
+	ShellCommand    CommandType = "shell"
+	ScriptCommand   CommandType = "script"
 	SequenceCommand CommandType = "sequence"
 )
 
