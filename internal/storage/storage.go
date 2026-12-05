@@ -10,7 +10,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/Danni4421/command-crafter/internal/domain"
+	"github.com/inadiooouuu/command-crafter/internal/domain"
 	_ "modernc.org/sqlite"
 )
 

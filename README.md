@@ -12,14 +12,14 @@ Command Crafter is a command-line utility for creating and managing custom comma
 
 ## Prerequisites
 
-- **Go**: Version 1.23 or higher
+- **Go**: Version 1.26 or higher
 - **Make**: (Optional) For automated installation and building
 
 ## Installation
 
 ### 1. Clone the repository
 ```bash
-git clone https://github.com/Danni4421/command-crafter.git
+git clone https://github.com/inadiooouuu/command-crafter.git
 cd command-crafter
 ```
 
@@ -41,14 +41,22 @@ go build -o crafter
 To use `crafter` globally, ensure the binary is located in a directory included in your system's `PATH`.
 
 ### Unix-like systems (Linux, macOS)
-The `make install` command moves the binary to `/usr/local/bin/`. You can verify it by running:
+The `make install` command moves the binary to `/usr/local/bin/`, creates `~/.crafter/bin`, and appends `~/.crafter/bin` to your shell profile (`~/.zshrc`, `~/.bashrc`, or `~/.profile`) so symlinked commands can be run directly without `crafter`.
+
+If you installed manually or use a different shell, add `~/.crafter/bin` to the end of your `PATH`:
+```bash
+echo 'export PATH="$PATH:$HOME/.crafter/bin"' >> ~/.zshrc   # or ~/.bashrc
+source ~/.zshrc
+```
+
+Verify installation:
 ```bash
 crafter --help
 ```
 
 ### Windows
 1. Move `crafter.exe` to a dedicated directory (e.g., `C:\tools`).
-2. Add that directory to your system's `PATH` environment variable.
+2. Add that directory and `%APPDATA%\crafter\bin` (for symlinked commands) to your system's `PATH` environment variable.
 
 ## Configuration
 
@@ -58,7 +66,8 @@ Command Crafter stores configuration and data in a dedicated directory. For deta
 - **Windows**: `%APPDATA%\crafter`
 
 Inside this directory:
-- `commands/`: JSON definitions for custom commands.
+- `crafter.db`: Local SQLite database storing custom commands.
+- `bin/`: Symlinks for standalone command execution (e.g. `tmux-dwifi`).
 - `scripts/`: Internally managed worker scripts.
 - `templates/`: Custom templates and resources.
 - `crafter.log`: Application execution logs.

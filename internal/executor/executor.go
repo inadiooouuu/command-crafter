@@ -8,7 +8,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/Danni4421/command-crafter/internal/domain"
+	"github.com/inadiooouuu/command-crafter/internal/domain"
 )
 
 // Executor defines the interface for running commands.

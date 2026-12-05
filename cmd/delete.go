@@ -3,7 +3,7 @@ package cmd
 import (
 	"fmt"
 
-	"github.com/Danni4421/command-crafter/internal/symlink"
+	"github.com/inadiooouuu/command-crafter/internal/symlink"
 	"github.com/spf13/cobra"
 )
 

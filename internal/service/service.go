@@ -3,10 +3,10 @@ package service
 import (
 	"fmt"
 
-	"github.com/Danni4421/command-crafter/internal/domain"
-	"github.com/Danni4421/command-crafter/internal/executor"
-	"github.com/Danni4421/command-crafter/internal/logger"
-	"github.com/Danni4421/command-crafter/internal/storage"
+	"github.com/inadiooouuu/command-crafter/internal/domain"
+	"github.com/inadiooouuu/command-crafter/internal/executor"
+	"github.com/inadiooouuu/command-crafter/internal/logger"
+	"github.com/inadiooouuu/command-crafter/internal/storage"
 )
 
 // CommandService provides business logic for command management and execution.

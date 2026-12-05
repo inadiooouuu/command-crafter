@@ -9,11 +9,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Danni4421/command-crafter/internal/domain"
-	"github.com/Danni4421/command-crafter/internal/executor"
-	"github.com/Danni4421/command-crafter/internal/logger"
-	"github.com/Danni4421/command-crafter/internal/service"
-	"github.com/Danni4421/command-crafter/internal/storage"
+	"github.com/inadiooouuu/command-crafter/internal/domain"
+	"github.com/inadiooouuu/command-crafter/internal/executor"
+	"github.com/inadiooouuu/command-crafter/internal/logger"
+	"github.com/inadiooouuu/command-crafter/internal/service"
+	"github.com/inadiooouuu/command-crafter/internal/storage"
 	"github.com/spf13/cobra"
 )
 

@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Danni4421/command-crafter/internal/domain"
-	"github.com/Danni4421/command-crafter/internal/prompt"
-	"github.com/Danni4421/command-crafter/internal/symlink"
+	"github.com/inadiooouuu/command-crafter/internal/domain"
+	"github.com/inadiooouuu/command-crafter/internal/prompt"
+	"github.com/inadiooouuu/command-crafter/internal/symlink"
 	"github.com/spf13/cobra"
 )
 
@@ -17,20 +17,15 @@ var createCmd = &cobra.Command{
 	Short: "Create a new custom command",
 	Long: `Create a new custom command that will be stored in your config directory.
 
-Examples:
-  # Create a single shell command
+Run 'crafter create' with no flags for an interactive prompt, or pass flags:
   crafter create --name hello --description "Say hello" --type shell --steps "echo Hello World"
-
-  # Create a multi-step sequence
   crafter create --name deploy --description "Deploy app" --type sequence --steps "go build,go test,./deploy.sh"
-
-  # Create a script command
-  crafter create --name backup --description "Run backup" --type script --steps "/path/to/backup.sh"`,
+  crafter create --name backup --description "Run backup" --type script --file /path/to/backup.sh`,
 	RunE: runCreate,
 }
 
 func init() {
-	createCmd.Flags().StringP("name", "n", "", "Command name (required)")
+	createCmd.Flags().StringP("name", "n", "", "Command name")
 	createCmd.Flags().StringP("description", "d", "", "Command description")
 	createCmd.Flags().StringP("type", "t", "shell", "Command type: shell, script, or sequence")
 	createCmd.Flags().StringP("steps", "s", "", "Command steps, comma-separated for sequence")
@@ -38,13 +33,21 @@ func init() {
 	createCmd.Flags().Bool("symlink", false, "Create a symlink in ~/.crafter/bin to run as a standalone command")
 	createCmd.Flags().Bool("force", false, "Allow symlinking even if command name already exists in PATH")
 
-	createCmd.MarkFlagRequired("name")
-
 	rootCmd.AddCommand(createCmd)
 }
 
 func runCreate(cmd *cobra.Command, args []string) error {
+	binDir := symlink.BinDir(svc.ConfigDir())
+
+	if cmd.Flags().NFlag() == 0 && prompt.IsInteractive() {
+		return runInteractiveCreate(binDir)
+	}
+
 	name, _ := cmd.Flags().GetString("name")
+	if strings.TrimSpace(name) == "" {
+		return fmt.Errorf("--name flag is required")
+	}
+
 	description, _ := cmd.Flags().GetString("description")
 	cmdType, _ := cmd.Flags().GetString("type")
 	stepsRaw, _ := cmd.Flags().GetString("steps")
@@ -92,7 +95,6 @@ func runCreate(cmd *cobra.Command, args []string) error {
 
 	wantSymlink, _ := cmd.Flags().GetBool("symlink")
 	force, _ := cmd.Flags().GetBool("force")
-	binDir := symlink.BinDir(svc.ConfigDir())
 	conflictPath, hasConflict := symlink.CheckConflict(name, binDir)
 
 	if cmd.Flags().Changed("symlink") {
@@ -112,23 +114,69 @@ func runCreate(cmd *cobra.Command, args []string) error {
 	}
 
 	if wantSymlink {
-		exePath, err := os.Executable()
-		if err != nil {
-			return fmt.Errorf("failed to locate crafter executable: %w", err)
-		}
-		if resolved, err := filepath.EvalSymlinks(exePath); err == nil {
-			exePath = resolved
-		}
+		return createCommandSymlink(name, binDir)
+	}
 
-		linkPath, err := symlink.Create(name, exePath, binDir)
+	return nil
+}
+
+func runInteractiveCreate(binDir string) error {
+	res, err := prompt.RunCreateWizard(prompt.WizardDeps{
+		BinDir: binDir,
+		CheckExists: func(name string) bool {
+			_, err := svc.Get(name)
+			return err == nil
+		},
+		CheckConflict: func(name string) (string, bool) {
+			return symlink.CheckConflict(name, binDir)
+		},
+	})
+	if err != nil {
+		return fmt.Errorf("interactive create failed: %w", err)
+	}
+	if res.Canceled {
+		fmt.Println("Cancelled.")
+		return nil
+	}
+
+	if res.Command.Type == domain.ScriptCommand {
+		content, err := os.ReadFile(res.FilePath)
 		if err != nil {
-			return err
+			return fmt.Errorf("failed to read script file: %w", err)
 		}
-		fmt.Printf("✓ Symlink created: %s\n", linkPath)
-		if !symlink.InPath(binDir) {
-			fmt.Printf("Note: add %s to the end of your PATH to run '%s' directly.\n", binDir, name)
+		if err := svc.CreateWithScript(res.Command, content); err != nil {
+			return fmt.Errorf("failed to create command from script: %w", err)
+		}
+	} else {
+		if err := svc.Create(res.Command); err != nil {
+			return fmt.Errorf("failed to create command: %w", err)
 		}
 	}
 
+	fmt.Printf("✓ Command '%s' created successfully\n", res.Command.Name)
+
+	if res.WantSymlink {
+		return createCommandSymlink(res.Command.Name, binDir)
+	}
+	return nil
+}
+
+func createCommandSymlink(name, binDir string) error {
+	exePath, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("failed to locate crafter executable: %w", err)
+	}
+	if resolved, err := filepath.EvalSymlinks(exePath); err == nil {
+		exePath = resolved
+	}
+
+	linkPath, err := symlink.Create(name, exePath, binDir)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("✓ Symlink created: %s\n", linkPath)
+	if !symlink.InPath(binDir) {
+		fmt.Printf("Note: add %s to the end of your PATH to run '%s' directly.\n", binDir, name)
+	}
 	return nil
 }

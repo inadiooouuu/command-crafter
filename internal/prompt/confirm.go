@@ -6,6 +6,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/term"
 )
 
 type confirmModel struct {
@@ -83,11 +84,7 @@ func (m confirmModel) View() string {
 
 // IsInteractive reports whether stdin is attached to a terminal.
 func IsInteractive() bool {
-	info, err := os.Stdin.Stat()
-	if err != nil {
-		return false
-	}
-	return (info.Mode() & os.ModeCharDevice) != 0
+	return term.IsTerminal(os.Stdin.Fd())
 }
 
 // Confirm displays an interactive Bubble Tea yes/no prompt and returns the user's choice.

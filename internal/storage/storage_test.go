@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/Danni4421/command-crafter/internal/domain"
+	"github.com/inadiooouuu/command-crafter/internal/domain"
 )
 
 func TestSQLiteStorageCRUD(t *testing.T) {
