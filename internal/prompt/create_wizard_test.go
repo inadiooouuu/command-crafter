@@ -62,7 +62,7 @@ func TestCreateWizardSequenceFlow(t *testing.T) {
 	if wm.step != stepDone || wm.canceled {
 		t.Fatalf("expected stepDone without cancel, got step=%v canceled=%v", wm.step, wm.canceled)
 	}
-	if wm.name != "deploy" || typeChoices[wm.typeIdx] != domain.SequenceCommand || len(wm.steps) != 2 || !wm.wantSymlink {
+	if wm.name != "deploy" || wm.choices[wm.typeIdx] != domain.SequenceCommand || len(wm.steps) != 2 || !wm.wantSymlink {
 		t.Fatalf("unexpected wizard state: %+v", wm)
 	}
 }
@@ -81,7 +81,7 @@ func TestCreateWizardScriptWithoutFile(t *testing.T) {
 	m = sendKeys(m, "n")
 
 	wm := m.(createWizardModel)
-	if wm.step != stepDone || wm.filePath != "" || typeChoices[wm.typeIdx] != domain.ScriptCommand {
+	if wm.step != stepDone || wm.filePath != "" || wm.choices[wm.typeIdx] != domain.ScriptCommand {
 		t.Fatalf("expected empty script path for script command, got %+v", wm)
 	}
 }

@@ -1,16 +1,18 @@
 package editor
 
 import (
+	"bufio"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
+
+	"github.com/inadiooouuu/command-crafter/internal/domain"
 )
 
 var fallbacks = []string{"nvim", "nano", "vi"}
 
-// Command returns the editor command line: $VISUAL, then $EDITOR, then the
-// first available fallback editor.
 func Command() string {
 	for _, env := range []string{"VISUAL", "EDITOR"} {
 		if v := strings.TrimSpace(os.Getenv(env)); v != "" {
@@ -25,7 +27,6 @@ func Command() string {
 	return ""
 }
 
-// Open launches the editor on path and waits for it to exit.
 func Open(path string) error {
 	cmdline := Command()
 	if cmdline == "" {
@@ -42,4 +43,25 @@ func Open(path string) error {
 		return fmt.Errorf("editor %q failed: %w", fields[0], err)
 	}
 	return nil
+}
+
+func ParseSteps(r io.Reader, typ domain.CommandType) ([]string, error) {
+	var steps []string
+
+	scanner := bufio.NewScanner(r)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		steps = append(steps, line)
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("failed to read steps: %w", err)
+	}
+
+	if typ == domain.ShellCommand && len(steps) > 1 {
+		return nil, fmt.Errorf("shell command must be one line, got %d", len(steps))
+	}
+	return steps, nil
 }

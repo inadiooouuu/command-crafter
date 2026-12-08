@@ -1,6 +1,5 @@
 package domain
 
-// CommandType represents the type of command execution strategy.
 type CommandType string
 
 const (
@@ -9,23 +8,30 @@ const (
 	SequenceCommand CommandType = "sequence"
 )
 
-// ValidCommandTypes holds all valid command types for validation.
-var ValidCommandTypes = []CommandType{ShellCommand, ScriptCommand, SequenceCommand}
+var CommandTypes = []CommandType{ShellCommand, SequenceCommand, ScriptCommand}
 
-// IsValidCommandType checks whether a given string is a valid CommandType.
-func IsValidCommandType(t string) bool {
-	for _, valid := range ValidCommandTypes {
-		if CommandType(t) == valid {
+func (t CommandType) Valid() bool {
+	for _, valid := range CommandTypes {
+		if t == valid {
 			return true
 		}
 	}
 	return false
 }
 
-// Command represents a user-defined CLI command with its execution steps.
 type Command struct {
 	Name        string      `json:"name"`
 	Description string      `json:"description"`
 	Type        CommandType `json:"type"`
 	Steps       []string    `json:"steps"`
+}
+
+func (c Command) Validate() error {
+	if !c.Type.Valid() {
+		return ErrInvalidCommandType
+	}
+	if len(c.Steps) == 0 {
+		return ErrNoSteps
+	}
+	return nil
 }

@@ -7,72 +7,61 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var templatesCmd = &cobra.Command{
-	Use:   "templates",
-	Short: "Manage custom templates",
-}
+func newTemplatesCmd(app *App) *cobra.Command {
+	templates := &cobra.Command{
+		Use:   "templates",
+		Short: "Manage custom templates",
+	}
 
-var addTemplateCmd = &cobra.Command{
-	Use:   "add [name] [file-path]",
-	Short: "Add a new template from a file",
-	Args:  cobra.ExactArgs(2),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		name := args[0]
-		filePath := args[1]
+	templates.AddCommand(
+		&cobra.Command{
+			Use:   "add [name] [file-path]",
+			Short: "Add a new template from a file",
+			Args:  cobra.ExactArgs(2),
+			RunE: func(_ *cobra.Command, args []string) error {
+				content, err := os.ReadFile(args[1])
+				if err != nil {
+					return fmt.Errorf("failed to read file: %w", err)
+				}
+				if err := app.svc.CreateTemplate(args[0], content); err != nil {
+					return err
+				}
+				app.printf("✓ Template '%s' added successfully\n", args[0])
+				return nil
+			},
+		},
+		&cobra.Command{
+			Use:   "list",
+			Short: "List all custom templates",
+			RunE: func(_ *cobra.Command, _ []string) error {
+				names, err := app.svc.ListTemplates()
+				if err != nil {
+					return err
+				}
+				if len(names) == 0 {
+					app.printf("No templates found.\n")
+					return nil
+				}
+				app.printf("Custom Templates:\n")
+				for _, name := range names {
+					app.printf("  - %s\n", name)
+				}
+				return nil
+			},
+		},
+		&cobra.Command{
+			Use:   "remove [name]",
+			Short: "Remove a template",
+			Args:  cobra.ExactArgs(1),
+			RunE: func(_ *cobra.Command, args []string) error {
+				if err := app.svc.DeleteTemplate(args[0]); err != nil {
+					return err
+				}
+				app.printf("✓ Template '%s' removed successfully\n", args[0])
+				return nil
+			},
+		},
+	)
 
-		content, err := os.ReadFile(filePath)
-		if err != nil {
-			return fmt.Errorf("failed to read file: %w", err)
-		}
-
-		if err := svc.CreateTemplate(name, content); err != nil {
-			return err
-		}
-
-		fmt.Printf("✓ Template '%s' added successfully\n", name)
-		return nil
-	},
-}
-
-var listTemplatesCmd = &cobra.Command{
-	Use:   "list",
-	Short: "List all custom templates",
-	RunE: func(cmd *cobra.Command, args []string) error {
-		templates, err := svc.ListTemplates()
-		if err != nil {
-			return err
-		}
-
-		if len(templates) == 0 {
-			fmt.Println("No templates found.")
-			return nil
-		}
-
-		fmt.Println("Custom Templates:")
-		for _, t := range templates {
-			fmt.Printf("  - %s\n", t)
-		}
-		return nil
-	},
-}
-
-var removeTemplateCmd = &cobra.Command{
-	Use:   "remove [name]",
-	Short: "Remove a template",
-	Args:  cobra.ExactArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		name := args[0]
-		if err := svc.DeleteTemplate(name); err != nil {
-			return err
-		}
-		fmt.Printf("✓ Template '%s' removed successfully\n", name)
-		return nil
-	},
-}
-
-func init() {
-	templatesCmd.AddCommand(addTemplateCmd)
-	templatesCmd.AddCommand(listTemplatesCmd)
-	templatesCmd.AddCommand(removeTemplateCmd)
-	rootCmd.AddCommand(templatesCmd)
+	return templates
 }

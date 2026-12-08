@@ -4,14 +4,16 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/inadiooouuu/command-crafter/internal/paths"
 )
 
 func TestSymlinkCreateCheckRemove(t *testing.T) {
 	tmp := t.TempDir()
-	binDir := BinDir(tmp)
+	binDir := paths.Bin(tmp)
 
 	target := filepath.Join(tmp, "crafter")
-	if err := os.WriteFile(target, []byte("#!/bin/sh\n"), 0755); err != nil {
+	if err := os.WriteFile(target, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatalf("write target: %v", err)
 	}
 

@@ -2,38 +2,33 @@ package executor
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"strings"
 
 	"github.com/inadiooouuu/command-crafter/internal/domain"
 )
 
-// Executor defines the interface for running commands.
 type Executor interface {
-	// Execute runs a command based on its type (shell, script, sequence).
 	Execute(cmd domain.Command, args []string) error
 }
 
-// ShellExecutor implements Executor using os/exec.
-type ShellExecutor struct{}
-
-// NewShellExecutor creates a new ShellExecutor.
-func NewShellExecutor() *ShellExecutor {
-	return &ShellExecutor{}
+type ShellExecutor struct {
+	configDir string
+	out       io.Writer
 }
 
-// Execute dispatches the command to the appropriate execution strategy.
-func (e *ShellExecutor) Execute(cmd domain.Command, args []string) error {
-	home, _ := os.UserHomeDir()
-	configDir := filepath.Join(home, ".crafter")
-	if runtime.GOOS == "windows" {
-		configDir = filepath.Join(os.Getenv("APPDATA"), "crafter")
+func New(configDir string, out io.Writer) *ShellExecutor {
+	if out == nil {
+		out = io.Discard
 	}
+	return &ShellExecutor{configDir: configDir, out: out}
+}
 
-	steps := e.replacePlaceholders(cmd.Steps, args, configDir)
+func (e *ShellExecutor) Execute(cmd domain.Command, args []string) error {
+	steps := substitute(cmd.Steps, args, e.configDir)
 
 	switch cmd.Type {
 	case domain.ShellCommand:
@@ -47,102 +42,66 @@ func (e *ShellExecutor) Execute(cmd domain.Command, args []string) error {
 	}
 }
 
-// replacePlaceholders substitutes placeholders in steps.
-// Supports: $1, $2 (args), {{templates}}, {{config}}
-func (e *ShellExecutor) replacePlaceholders(steps []string, args []string, configDir string) []string {
-	templatesDir := filepath.Join(configDir, "templates")
-
-	result := make([]string, len(steps))
-	for i, step := range steps {
-		replaced := step
-
-		for j, arg := range args {
-			placeholder := fmt.Sprintf("$%d", j+1)
-			replaced = strings.ReplaceAll(replaced, placeholder, arg)
-		}
-
-		replaced = strings.ReplaceAll(replaced, "{{templates}}", templatesDir)
-		replaced = strings.ReplaceAll(replaced, "{{config}}", configDir)
-
-		result[i] = replaced
-	}
-	return result
-}
-
-// executeShell runs a single shell command.
 func (e *ShellExecutor) executeShell(steps []string) error {
 	if len(steps) == 0 {
 		return fmt.Errorf("no command steps provided")
 	}
-
-	command := strings.Join(steps, " ")
-	return e.runCommand(command)
+	return e.runCommand(strings.Join(steps, " "))
 }
 
-// executeScript runs a script file (.sh on Linux/macOS, .bat on Windows).
 func (e *ShellExecutor) executeScript(steps []string) error {
 	if len(steps) == 0 {
 		return fmt.Errorf("no script path provided")
 	}
 
 	scriptPath := steps[0]
-
 	if _, err := os.Stat(scriptPath); os.IsNotExist(err) {
 		return fmt.Errorf("script file not found: %s", scriptPath)
 	}
 
-	var shellCmd *exec.Cmd
-	if runtime.GOOS == "windows" {
-		shellCmd = exec.Command("cmd", "/C", scriptPath)
-	} else {
-		shellCmd = exec.Command("sh", scriptPath)
-	}
-
-	shellCmd.Stdout = os.Stdout
-	shellCmd.Stderr = os.Stderr
-	shellCmd.Stdin = os.Stdin
-
-	fmt.Printf("▶ Running script: %s\n", scriptPath)
-
-	if err := shellCmd.Run(); err != nil {
-		return fmt.Errorf("script execution failed: %w", err)
-	}
-
-	return nil
+	fmt.Fprintf(e.out, "▶ Running script: %s\n", scriptPath)
+	name, args := shellArgs(scriptPath)
+	return e.run(name, args...)
 }
 
-// executeSequence runs multiple commands sequentially, stopping on first error.
 func (e *ShellExecutor) executeSequence(steps []string) error {
 	if len(steps) == 0 {
 		return fmt.Errorf("no command steps provided")
 	}
 
 	for i, step := range steps {
-		fmt.Printf("▶ Step [%d/%d]: %s\n", i+1, len(steps), step)
-
+		fmt.Fprintf(e.out, "▶ Step [%d/%d]: %s\n", i+1, len(steps), step)
 		if err := e.runCommand(step); err != nil {
 			return fmt.Errorf("step %d failed (%s): %w", i+1, step, err)
 		}
-
-		fmt.Printf("✓ Step [%d/%d] completed\n", i+1, len(steps))
+		fmt.Fprintf(e.out, "✓ Step [%d/%d] completed\n", i+1, len(steps))
 	}
-
 	return nil
 }
 
-// runCommand executes a single command string via the system shell.
 func (e *ShellExecutor) runCommand(command string) error {
-	var shellCmd *exec.Cmd
+	name, args := commandArgs(command)
+	return e.run(name, args...)
+}
 
+func (e *ShellExecutor) run(name string, args ...string) error {
+	cmd := exec.Command(name, args...)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	cmd.Stdin = os.Stdin
+	return cmd.Run()
+}
+
+func shellArgs(scriptPath string) (string, []string) {
 	if runtime.GOOS == "windows" {
-		shellCmd = exec.Command("cmd", "/C", command)
-	} else {
-		shellCmd = exec.Command("sh", "-c", command)
+		return "cmd", []string{"/C", scriptPath}
 	}
+	return "sh", []string{scriptPath}
+}
 
-	shellCmd.Stdout = os.Stdout
-	shellCmd.Stderr = os.Stderr
-	shellCmd.Stdin = os.Stdin
-
-	return shellCmd.Run()
+func commandArgs(command string) (string, []string) {
+	if runtime.GOOS == "windows" {
+		return "cmd", []string{"/C", command}
+	}
+	return "sh", []string{"-c", command}
 }

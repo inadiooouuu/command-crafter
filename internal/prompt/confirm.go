@@ -2,11 +2,9 @@ package prompt
 
 import (
 	"fmt"
-	"os"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
-	"github.com/charmbracelet/x/term"
+	"github.com/inadiooouuu/command-crafter/internal/tui"
 )
 
 type confirmModel struct {
@@ -15,43 +13,38 @@ type confirmModel struct {
 	choice   bool
 	done     bool
 	canceled bool
+	theme    tui.Theme
 }
 
-var (
-	warnStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("214")).Bold(true)
-	questionStyle = lipgloss.NewStyle().Bold(true)
-	activeStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("10")).Bold(true).Underline(true)
-	inactiveStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
-	hintStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("241"))
-)
-
-func (m confirmModel) Init() tea.Cmd {
-	return nil
-}
+func (m confirmModel) Init() tea.Cmd { return nil }
 
 func (m confirmModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	switch msg := msg.(type) {
-	case tea.KeyMsg:
-		switch msg.String() {
-		case "ctrl+c", "esc", "q":
-			m.canceled = true
-			m.done = true
-			return m, tea.Quit
-		case "y", "Y":
-			m.choice = true
-			m.done = true
-			return m, tea.Quit
-		case "n", "N":
-			m.choice = false
-			m.done = true
-			return m, tea.Quit
-		case "left", "right", "h", "l", "tab":
-			m.choice = !m.choice
-		case "enter":
-			m.done = true
-			return m, tea.Quit
-		}
+	key, ok := msg.(tea.KeyMsg)
+	if !ok {
+		return m, nil
 	}
+
+	if tui.IsQuitKey(key) || key.String() == "q" {
+		m.canceled = true
+		m.done = true
+		return m, tea.Quit
+	}
+
+	switch key.String() {
+	case "y", "Y":
+		m.choice = true
+		m.done = true
+		return m, tea.Quit
+	case "n", "N":
+		m.choice = false
+		m.done = true
+		return m, tea.Quit
+	case "enter":
+		m.done = true
+		return m, tea.Quit
+	}
+
+	tui.Toggle(key, &m.choice)
 	return m, nil
 }
 
@@ -60,42 +53,27 @@ func (m confirmModel) View() string {
 		return ""
 	}
 
-	var out string
+	out := ""
 	if m.warning != "" {
-		out += warnStyle.Render("⚠ "+m.warning) + "\n"
+		out += m.theme.Warning.Render("⚠ "+m.warning) + "\n"
 	}
 
-	yes := inactiveStyle.Render("Yes")
-	no := inactiveStyle.Render("No")
-	if m.choice {
-		yes = activeStyle.Render("[Yes]")
-	} else {
-		no = activeStyle.Render("[No]")
-	}
-
-	out += fmt.Sprintf("%s  %s  %s\n%s\n",
-		questionStyle.Render(m.question),
+	yes, no := tui.YesNo(m.theme, m.choice)
+	return out + fmt.Sprintf("%s  %s  %s\n%s\n",
+		m.theme.Question.Render(m.question),
 		yes,
 		no,
-		hintStyle.Render("(←/→ or y/n, enter to confirm)"),
+		m.theme.Hint.Render("(←/→ or y/n, enter to confirm)"),
 	)
-	return out
 }
 
-// IsInteractive reports whether stdin is attached to a terminal.
-func IsInteractive() bool {
-	return term.IsTerminal(os.Stdin.Fd())
-}
-
-// Confirm displays an interactive Bubble Tea yes/no prompt and returns the user's choice.
 func Confirm(question, warning string, defaultYes bool) (bool, error) {
-	m := confirmModel{
+	finalModel, err := tui.Run(confirmModel{
 		question: question,
 		warning:  warning,
 		choice:   defaultYes,
-	}
-
-	finalModel, err := tea.NewProgram(m).Run()
+		theme:    tui.DefaultTheme(),
+	})
 	if err != nil {
 		return false, err
 	}
