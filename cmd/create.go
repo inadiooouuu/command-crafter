@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/inadiooouuu/command-crafter/internal/domain"
+	"github.com/inadiooouuu/command-crafter/internal/editor"
 	"github.com/inadiooouuu/command-crafter/internal/prompt"
 	"github.com/inadiooouuu/command-crafter/internal/symlink"
 	"github.com/spf13/cobra"
@@ -20,7 +21,11 @@ var createCmd = &cobra.Command{
 Run 'crafter create' with no flags for an interactive prompt, or pass flags:
   crafter create --name hello --description "Say hello" --type shell --steps "echo Hello World"
   crafter create --name deploy --description "Deploy app" --type sequence --steps "go build,go test,./deploy.sh"
-  crafter create --name backup --description "Run backup" --type script --file /path/to/backup.sh`,
+  crafter create --name backup --description "Run backup" --type script --file /path/to/backup.sh
+  crafter create --name backup --description "Run backup" --type script
+
+Omitting --file for a script command names the script after the command
+(~/.crafter/scripts/backup.sh) and opens it in $VISUAL, $EDITOR, nvim, nano, or vi.`,
 	RunE: runCreate,
 }
 
@@ -53,7 +58,7 @@ func runCreate(cmd *cobra.Command, args []string) error {
 	stepsRaw, _ := cmd.Flags().GetString("steps")
 	filePath, _ := cmd.Flags().GetString("file")
 
-	if !cmd.Flags().Changed("steps") && !cmd.Flags().Changed("file") {
+	if !cmd.Flags().Changed("steps") && !cmd.Flags().Changed("file") && cmdType != string(domain.ScriptCommand) {
 		return fmt.Errorf("either --steps or --file flag is required")
 	}
 
@@ -63,7 +68,16 @@ func runCreate(cmd *cobra.Command, args []string) error {
 		Type:        domain.CommandType(cmdType),
 	}
 
-	if cmd.Flags().Changed("file") {
+	if cmdType == string(domain.ScriptCommand) && !cmd.Flags().Changed("file") {
+		scriptContent, err := editScript(name)
+		if err != nil {
+			return err
+		}
+		if err := svc.CreateWithScript(newCmd, scriptContent); err != nil {
+			return fmt.Errorf("failed to create command from script: %w", err)
+		}
+		fmt.Printf("✓ Script saved: %s\n", svc.ScriptPath(name))
+	} else if cmd.Flags().Changed("file") {
 		scriptContent, err := os.ReadFile(filePath)
 		if err != nil {
 			return fmt.Errorf("failed to read script file: %w", err)
@@ -72,6 +86,7 @@ func runCreate(cmd *cobra.Command, args []string) error {
 		if err := svc.CreateWithScript(newCmd, scriptContent); err != nil {
 			return fmt.Errorf("failed to create command from script: %w", err)
 		}
+		fmt.Printf("✓ Script saved: %s\n", svc.ScriptPath(name))
 	} else {
 		var steps []string
 		if cmdType == "sequence" {
@@ -140,13 +155,14 @@ func runInteractiveCreate(binDir string) error {
 	}
 
 	if res.Command.Type == domain.ScriptCommand {
-		content, err := os.ReadFile(res.FilePath)
+		content, err := scriptContent(res.FilePath, res.Command.Name)
 		if err != nil {
-			return fmt.Errorf("failed to read script file: %w", err)
+			return err
 		}
 		if err := svc.CreateWithScript(res.Command, content); err != nil {
 			return fmt.Errorf("failed to create command from script: %w", err)
 		}
+		fmt.Printf("✓ Script saved: %s\n", svc.ScriptPath(res.Command.Name))
 	} else {
 		if err := svc.Create(res.Command); err != nil {
 			return fmt.Errorf("failed to create command: %w", err)
@@ -159,6 +175,36 @@ func runInteractiveCreate(binDir string) error {
 		return createCommandSymlink(res.Command.Name, binDir)
 	}
 	return nil
+}
+
+func scriptContent(filePath, name string) ([]byte, error) {
+	if filePath != "" {
+		content, err := os.ReadFile(filePath)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read script file: %w", err)
+		}
+		return content, nil
+	}
+	return editScript(name)
+}
+
+func editScript(name string) ([]byte, error) {
+	path := svc.ScriptPath(name)
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return nil, fmt.Errorf("failed to create scripts directory: %w", err)
+	}
+	if err := editor.Open(path); err != nil {
+		return nil, err
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read script: %w", err)
+	}
+	if len(strings.TrimSpace(string(content))) == 0 {
+		_ = os.Remove(path)
+		return nil, fmt.Errorf("script for '%s' is empty, command not created", name)
+	}
+	return content, nil
 }
 
 func createCommandSymlink(name, binDir string) error {

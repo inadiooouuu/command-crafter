@@ -9,6 +9,7 @@ Command Crafter is a command-line utility for creating and managing custom comma
 - Dynamic command registration and execution
 - Internal script management for complex automation
 - Positional argument support ($1, $2, etc.)
+- In-editor editing of scripts, shell commands, and sequences
 
 ## Prerequisites
 
@@ -71,6 +72,16 @@ Inside this directory:
 - `scripts/`: Internally managed worker scripts.
 - `templates/`: Custom templates and resources.
 - `crafter.log`: Application execution logs.
+
+## Editing commands
+
+`crafter edit <name>` opens a saved command in `$VISUAL`, `$EDITOR`, `nvim`, `nano`, or `vi`:
+
+- `script` commands open `~/.crafter/scripts/<name>.sh`.
+- `shell` commands open the command line.
+- `sequence` commands open one step per line. Empty lines and `#` lines are ignored.
+
+An empty result leaves the stored command unchanged.
 
 ## License
 

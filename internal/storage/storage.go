@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 
 	"github.com/inadiooouuu/command-crafter/internal/domain"
 	_ "modernc.org/sqlite"
@@ -21,6 +20,7 @@ type Storage interface {
 	Delete(name string) error
 	List() ([]domain.Command, error)
 	SaveScript(name string, content []byte) (string, error)
+	ScriptPath(name string) string
 	SaveTemplate(name string, content []byte) (string, error)
 	DeleteTemplate(name string) error
 	ListTemplates() ([]string, error)
@@ -144,7 +144,7 @@ func (s *SQLiteStorage) Load(name string) (domain.Command, error) {
 
 // Delete removes a command from the SQLite database and any associated script file.
 func (s *SQLiteStorage) Delete(name string) error {
-	scriptFile := s.scriptFilePath(name) + scriptExt()
+	scriptFile := s.ScriptPath(name)
 	if _, err := os.Stat(scriptFile); err == nil {
 		_ = os.Remove(scriptFile)
 	}
@@ -199,11 +199,7 @@ func (s *SQLiteStorage) List() ([]domain.Command, error) {
 
 // SaveScript saves a shell script internally and returns its path.
 func (s *SQLiteStorage) SaveScript(name string, content []byte) (string, error) {
-	filePath := s.scriptFilePath(name)
-	ext := scriptExt()
-	if !strings.HasSuffix(filePath, ext) {
-		filePath += ext
-	}
+	filePath := s.ScriptPath(name)
 
 	if err := os.WriteFile(filePath, content, 0755); err != nil {
 		return "", fmt.Errorf("failed to save script file: %w", err)
@@ -249,6 +245,11 @@ func (s *SQLiteStorage) ListTemplates() ([]string, error) {
 
 func (s *SQLiteStorage) scriptFilePath(name string) string {
 	return filepath.Join(s.configDir, "scripts", name)
+}
+
+// ScriptPath returns the managed script path for a command name.
+func (s *SQLiteStorage) ScriptPath(name string) string {
+	return s.scriptFilePath(name) + scriptExt()
 }
 
 func (s *SQLiteStorage) templateFilePath(name string) string {

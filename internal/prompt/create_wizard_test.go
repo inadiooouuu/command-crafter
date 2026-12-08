@@ -3,8 +3,8 @@ package prompt
 import (
 	"testing"
 
-	"github.com/inadiooouuu/command-crafter/internal/domain"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/inadiooouuu/command-crafter/internal/domain"
 )
 
 func sendKeys(m tea.Model, text string) tea.Model {
@@ -64,5 +64,24 @@ func TestCreateWizardSequenceFlow(t *testing.T) {
 	}
 	if wm.name != "deploy" || typeChoices[wm.typeIdx] != domain.SequenceCommand || len(wm.steps) != 2 || !wm.wantSymlink {
 		t.Fatalf("unexpected wizard state: %+v", wm)
+	}
+}
+
+func TestCreateWizardScriptWithoutFile(t *testing.T) {
+	deps := WizardDeps{BinDir: "/tmp/bin", CheckConflict: func(string) (string, bool) { return "", false }}
+
+	var m tea.Model = newCreateWizardModel(deps)
+	m = sendKeys(m, "backup")
+	m = sendSpecial(m, tea.KeyEnter)
+	m = sendSpecial(m, tea.KeyEnter)
+	m = sendSpecial(m, tea.KeyDown)
+	m = sendSpecial(m, tea.KeyDown)
+	m = sendSpecial(m, tea.KeyEnter)
+	m = sendSpecial(m, tea.KeyEnter)
+	m = sendKeys(m, "n")
+
+	wm := m.(createWizardModel)
+	if wm.step != stepDone || wm.filePath != "" || typeChoices[wm.typeIdx] != domain.ScriptCommand {
+		t.Fatalf("expected empty script path for script command, got %+v", wm)
 	}
 }

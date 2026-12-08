@@ -5,9 +5,9 @@ import (
 	"os"
 	"strings"
 
-	"github.com/inadiooouuu/command-crafter/internal/domain"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/inadiooouuu/command-crafter/internal/domain"
 )
 
 type wizardStep int
@@ -172,7 +172,10 @@ func (m createWizardModel) submitTextStep() (tea.Model, tea.Cmd) {
 
 		case domain.ScriptCommand:
 			if val == "" {
-				m.errMsg = "script file path cannot be empty"
+				m.filePath = ""
+				m.input = ""
+				m.errMsg = ""
+				m.enterSymlinkStep()
 				return m, nil
 			}
 			info, err := os.Stat(val)
@@ -257,6 +260,9 @@ func (m createWizardModel) View() string {
 		summary := strings.Join(m.steps, " → ")
 		if typeChoices[m.typeIdx] == domain.ScriptCommand {
 			summary = m.filePath
+			if summary == "" {
+				summary = m.name + " (edited in $EDITOR)"
+			}
 		}
 		b.WriteString(fmt.Sprintf("%s %s %s\n", doneMarkStyle.Render("✓"), hintStyle.Render("Steps:"), summary))
 	}
@@ -288,7 +294,7 @@ func (m createWizardModel) View() string {
 			}
 			b.WriteString(fmt.Sprintf("%s %s%s\n", questionStyle.Render(fmt.Sprintf("? Step %d (empty enter to finish):", len(m.steps)+1)), m.input, cursorStyle.Render("▌")))
 		case domain.ScriptCommand:
-			b.WriteString(fmt.Sprintf("%s %s%s\n", questionStyle.Render("? Script file path:"), m.input, cursorStyle.Render("▌")))
+			b.WriteString(fmt.Sprintf("%s %s%s\n", questionStyle.Render("? Script file path (empty = name after command and open editor):"), m.input, cursorStyle.Render("▌")))
 		}
 	case stepSymlink:
 		if m.hasConflict {
